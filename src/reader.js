@@ -8,6 +8,7 @@ const state = {
   feed: { title: "", description: "", items: [] },
   page: 1,
   otherPage: 0,
+  reverseItems: false,
   pageSize: Number.isInteger(requestedSize)
     ? Math.min(Math.max(requestedSize, 1), 50)
     : 1,
@@ -101,7 +102,7 @@ function renderArticle(item, itemIndex) {
   article.dataset.itemKey = item.id;
   article.classList.toggle("hide-links", state.hideTitle);
 
-  //if (!state.hideTitle) {
+  if (!state.hideTitle) {
     const heading = document.createElement("h2");
     if (item.link) {
       const link = document.createElement("a");
@@ -114,7 +115,7 @@ function renderArticle(item, itemIndex) {
       heading.textContent = item.title;
     }
     article.append(heading);
-  //}
+  }
 
   if (!state.hideTitle && item.enclosure?.url) {
     const enclosure = document.createElement("p");
@@ -175,7 +176,7 @@ function renderArticle(item, itemIndex) {
 function render() {
   const pages = totalPages();
   elements.title.textContent = state.feed.title || "RSS Reader";
-  elements.title.hidden = true;
+  elements.title.hidden = false;
   elements.description.textContent = state.feed.description;
   elements.description.hidden = state.hideTitle || !state.feed.description;//!state.feed.description;
   elements.error.textContent = state.error;
@@ -241,11 +242,17 @@ function render() {
     (state.page + state.otherPage <= pages && state.otherPage > 0
       ? state.otherPage
       : 0);
-  const visibleItems = state.feed.items.slice(
-    startPage * state.pageSize,
-    endPage * state.pageSize,
-  );
-  const firstItem = visibleItems[0];
+  const startIndex = startPage * state.pageSize;
+  const endIndex = endPage * state.pageSize;
+  const visibleEntries = state.feed.items
+    .slice(startIndex, endIndex)
+    .map((item, index) => ({ item, itemIndex: startIndex + index }));
+
+  if (state.reverseItems) {
+    visibleEntries.reverse();
+  }
+
+  const firstItem = visibleEntries[0]?.item;
   const timestamp = firstItem?.published
     ? new Intl.DateTimeFormat("zh-CN", {
         dateStyle: "short",
@@ -255,9 +262,10 @@ function render() {
   document.title = firstItem
     ? `${firstItem.title}${timestamp ? ` · ${timestamp}` : ""}`
     : state.feed.title || "RSS Reader";
+
   elements.articles.replaceChildren(
-    ...visibleItems.map((item, index) =>
-      renderArticle(item, startPage * state.pageSize + index),
+    ...visibleEntries.map(({ item, itemIndex }) =>
+      renderArticle(item, itemIndex),
     ),
   );
 }
@@ -271,6 +279,7 @@ function changePage(delta) {
     state.page = nextPage;
   }
   state.otherPage = 0;
+  state.reverseItems = false; // 切换主分页时恢复正序；如需保持倒序可删掉此行
   render();
 }
 
@@ -279,6 +288,7 @@ function changePageOffset(delta) {
   const offsetPage = state.page + nextOffset;
   if (offsetPage >= 1 && offsetPage <= totalPages()) {
     state.otherPage = nextOffset;
+    state.reverseItems = true;
     render();
   }
 }
