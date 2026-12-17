@@ -38,7 +38,7 @@ const elements = {
   compressImage: document.querySelector("#compress-image"),
 };
 
-const WEBP_QUALITY = 0.8;
+const WEBP_QUALITY = 0.5;
 
 function totalPages() {
   return Math.max(1, Math.ceil(state.feed.items.length / state.pageSize));
