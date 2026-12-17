@@ -2,14 +2,13 @@
 
 ## Project shape
 
-This is a static, browser-only RSS reader and subscription catalog. It has no
-build step or package manager:
+This is a static, browser-only RSS reader. It has no build step or package
+manager:
 
 - `RssReader.html` loads the reader UI and `src/reader.js`.
 - `src/reader.js` owns feed loading, pagination, and reader state.
 - `src/rss.js` parses and normalizes feed XML, then sanitizes feed-provided HTML.
-- `list.html` and `src/catalog.js` provide the searchable subscription catalog.
-- `config.json` is the catalog data source.
+- `index.html` redirects the domain root to the reader.
 
 Keep application logic in `src/` and markup/styles in the HTML entry points.
 Use browser-native APIs and ES modules. Keep the pages self-contained and do
