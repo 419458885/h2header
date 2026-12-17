@@ -39,10 +39,6 @@ const elements = {
   compressImage: document.querySelector("#compress-image"),
 };
 
-const WEBP_QUALITY_START = 0.8;
-const WEBP_QUALITY_MIN = 0.3;
-const SCALE_PER_EXTRA_PASS = 0.75; // 再次点击日期时，宽高按 75% 累计缩小
-const MIN_DIMENSION = 320;         // 最小边长下限（像素）
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
