@@ -38,7 +38,38 @@ const elements = {
   compressImage: document.querySelector("#compress-image"),
 };
 
-const WEBP_QUALITY = 0.5;
+const WEBP_QUALITY_START = 0.8;
+const WEBP_QUALITY_MIN = 0.3;
+const SCALE_PER_EXTRA_PASS = 0.75; // 再次点击日期时，宽高按 75% 累计缩小
+const MIN_DIMENSION = 320;         // 最小边长下限（像素）
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+// 仅更新按钮禁用状态，不重建 #articles DOM，避免重新请求原图链接
+function updateControlsDisabled() {
+  const pages = totalPages();
+  const locked = state.isLoading || state.compressionBusy;
+  if (elements.previous) elements.previous.disabled = locked || state.page <= 1;
+  if (elements.next) elements.next.disabled = locked || state.page >= pages;
+  if (elements.offsetPrevious) {
+    elements.offsetPrevious.disabled = locked || state.page + state.otherPage <= 1;
+  }
+  if (elements.offsetNext) {
+    elements.offsetNext.disabled = locked || state.page + state.otherPage >= pages;
+  }
+  if (elements.compressImage) {
+    elements.compressImage.disabled = state.compressionBusy;
+    elements.compressImage.classList.toggle(
+      "is-compression-active",
+      state.compressionActivated,
+    );
+  }
+}
 
 function totalPages() {
   return Math.max(1, Math.ceil(state.feed.items.length / state.pageSize));
@@ -70,7 +101,7 @@ function renderArticle(item, itemIndex) {
   article.dataset.itemKey = item.id;
   article.classList.toggle("hide-links", state.hideTitle);
 
-  if (!state.hideTitle) {
+  //if (!state.hideTitle) {
     const heading = document.createElement("h2");
     if (item.link) {
       const link = document.createElement("a");
@@ -83,7 +114,7 @@ function renderArticle(item, itemIndex) {
       heading.textContent = item.title;
     }
     article.append(heading);
-  }
+  //}
 
   if (!state.hideTitle && item.enclosure?.url) {
     const enclosure = document.createElement("p");
@@ -146,7 +177,7 @@ function render() {
   elements.title.textContent = state.feed.title || "RSS Reader";
   elements.title.hidden = true;
   elements.description.textContent = state.feed.description;
-  elements.description.hidden = state.hideTitle//!state.feed.description;
+  elements.description.hidden = state.hideTitle || !state.feed.description;//!state.feed.description;
   elements.error.textContent = state.error;
   elements.error.hidden = !state.error;
   elements.status.hidden = state.isLoading || Boolean(state.error);
@@ -252,7 +283,7 @@ function changePageOffset(delta) {
   }
 }
 
-function canvasToWebp(canvas) {
+function canvasToWebp(canvas, quality = WEBP_QUALITY_START) {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
@@ -265,30 +296,62 @@ function canvasToWebp(canvas) {
         }
       },
       "image/webp",
-      WEBP_QUALITY,
+      quality,
     );
   });
 }
 
-async function compressImage(image) {
-  const imageUrl = image.currentSrc || image.src;
-  const response = await fetch(imageUrl, { mode: "cors", credentials: "omit" });
-  if (!response.ok) {
-    throw new Error(`图片请求失败 (${response.status})。`);
+async function compressImage(image, previousRecord = null) {
+  let originalBlob;
+  let originalSize;
+  let pass;
+
+  if (previousRecord?.blob) {
+    // 累计压缩：直接从上次的 Blob 读取，不再请求网络
+    originalBlob = previousRecord.blob;
+    originalSize = previousRecord.originalSize;
+    pass = previousRecord.pass + 1;
+  } else {
+    const imageUrl = image.currentSrc || image.src;
+    const response = await fetch(imageUrl, { mode: "cors", credentials: "omit" });
+    if (!response.ok) {
+      throw new Error(`图片请求失败 (${response.status})。`);
+    }
+    originalBlob = await response.blob();
+    if (originalBlob.type === "image/gif" || originalBlob.type === "image/svg+xml") {
+      const error = new Error("为保留动画或矢量效果，GIF/SVG 不进行 WebP 转换。");
+      error.unsupported = true;
+      throw error;
+    }
+    if (!originalBlob.type.startsWith("image/")) {
+      const error = new Error("该地址返回的内容不是可压缩的图片。");
+      error.unsupported = true;
+      throw error;
+    }
+    originalSize = originalBlob.size;
+    pass = 1;
   }
 
-  const original = await response.blob();
-  if (original.type === "image/gif" || original.type === "image/svg+xml") {
-    throw new Error("为保留动画或矢量效果，GIF/SVG 不进行 WebP 转换。");
-  }
-  if (!original.type.startsWith("image/")) {
-    throw new Error("该地址返回的内容不是可压缩的图片。");
+  const bitmap = await createImageBitmap(originalBlob);
+  // 后续每次点击累计缩小尺寸，直到达到 MIN_DIMENSION
+  const scale = pass === 1 ? 1 : SCALE_PER_EXTRA_PASS;
+  const maxSide = Math.max(bitmap.width, bitmap.height);
+  let targetWidth = bitmap.width;
+  let targetHeight = bitmap.height;
+  if (scale < 1 && maxSide > MIN_DIMENSION) {
+    const ratio = Math.max(scale, MIN_DIMENSION / maxSide);
+    targetWidth = Math.max(1, Math.round(bitmap.width * ratio));
+    targetHeight = Math.max(1, Math.round(bitmap.height * ratio));
   }
 
-  const bitmap = await createImageBitmap(original);
+  const quality = Math.max(
+    WEBP_QUALITY_MIN,
+    WEBP_QUALITY_START - (pass - 1) * 0.1,
+  );
+
   const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
   const context = canvas.getContext("2d");
   if (!context) {
     bitmap.close();
@@ -296,12 +359,24 @@ async function compressImage(image) {
   }
 
   try {
-    context.drawImage(bitmap, 0, 0);
-    const compressed = await canvasToWebp(canvas);
-    if (compressed.size >= original.size) {
-      throw new Error("WebP 结果不比原图小，已保留原图。");
-    }
-    return { compressed, originalSize: original.size };
+    context.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
+    const compressed = await canvasToWebp(canvas, quality);
+
+    // 若本次压缩体积反而变大且尺寸也没有缩小，则保留上一版
+    const currentBestBlob =
+      compressed.size < originalBlob.size || targetWidth < bitmap.width
+        ? compressed
+        : originalBlob;
+
+    return {
+      blob: currentBestBlob,
+      size: currentBestBlob.size,
+      originalSize,
+      pass,
+      width: targetWidth,
+      height: targetHeight,
+      changed: currentBestBlob !== originalBlob,
+    };
   } finally {
     bitmap.close();
     canvas.width = 0;
@@ -311,40 +386,88 @@ async function compressImage(image) {
 
 async function compressLoadedImages() {
   state.compressionActivated = true;
-  elements.compressImage.classList.add("is-compression-active");
   const images = Array.from(elements.articles.querySelectorAll("img")).filter(
     (image) =>
       image.src &&
       image.complete &&
       image.naturalWidth > 0 &&
-      !image.dataset.compressionState,
+      image.dataset.compressionState !== "processing" &&
+      image.dataset.compressionState !== "unsupported",
   );
   if (images.length === 0) {
+    alert("本页没有可压缩的图片。");
     return;
   }
 
   state.compressionBusy = true;
-  elements.compressImage.disabled = true;
-  elements.compressImage.classList.add("is-compression-active");
+  updateControlsDisabled();
+
+  let successCount = 0;
+  let failedCount = 0;
 
   for (const image of images) {
     const imageKey = image.dataset.compressionKey;
+    const previousRecord = state.compressedImages.get(imageKey) || null;
     state.attemptedImages.add(imageKey);
     image.dataset.compressionState = "processing";
+
     try {
-      const { compressed } = await compressImage(image);
-      const objectUrl = URL.createObjectURL(compressed);
-      state.compressedImages.set(imageKey, { url: objectUrl });
+      const result = await compressImage(image, previousRecord);
+      const oldUrl = previousRecord?.url;
+      const objectUrl = URL.createObjectURL(result.blob);
+      state.compressedImages.set(imageKey, {
+        url: objectUrl,
+        blob: result.blob,
+        size: result.size,
+        originalSize: result.originalSize,
+        pass: result.pass,
+      });
       image.src = objectUrl;
       image.dataset.compressionState = "done";
+      if (oldUrl && oldUrl !== objectUrl) {
+        URL.revokeObjectURL(oldUrl);
+      }
+      successCount += 1;
     } catch (error) {
-      image.dataset.compressionState = "failed";
-      continue;
+      image.dataset.compressionState = error.unsupported ? "unsupported" : "failed";
+      failedCount += 1;
+    }
+  }
+
+  // 统计本页当前图片总大小
+  let totalCurrentSize = 0;
+  let totalOriginalSize = 0;
+  let maxPass = 0;
+  for (const image of elements.articles.querySelectorAll("img")) {
+    const record = state.compressedImages.get(image.dataset.compressionKey);
+    if (record) {
+      totalCurrentSize += record.size;
+      totalOriginalSize += record.originalSize;
+      maxPass = Math.max(maxPass, record.pass);
     }
   }
 
   state.compressionBusy = false;
-  render();
+  // 关键：这里不再调用 render()，避免重建 DOM 重新请求原图
+  updateControlsDisabled();
+
+  const savedPercent =
+    totalOriginalSize > 0
+      ? Math.round(((totalOriginalSize - totalCurrentSize) / totalOriginalSize) * 100)
+      : 0;
+
+  alert(
+    [
+      `已完成第 ${maxPass} 轮压缩`,
+      `本页图片总大小：${formatBytes(totalCurrentSize)}`,
+      totalOriginalSize > 0
+        ? `原始大小：${formatBytes(totalOriginalSize)}（已减少 ${savedPercent}%）`
+        : "",
+      `成功：${successCount} 张${failedCount ? `，跳过/失败：${failedCount} 张` : ""}`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
 }
 
 async function refresh() {
