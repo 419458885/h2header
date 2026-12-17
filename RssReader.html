@@ -68,7 +68,12 @@
         font-size: 0.875rem;
         white-space: nowrap;
       }
-
+      button,
+      .toolbar {
+       touch-action: manipulation;
+       user-select: none; 
+       -webkit-user-select: none;
+      }
       .page-number,
       .other-page {
         min-width: 1.5rem;
