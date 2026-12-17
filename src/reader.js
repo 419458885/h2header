@@ -18,6 +18,7 @@ const state = {
   requestController: null,
   compressedImages: new Map(),
   attemptedImages: new Set(),
+  unsupportedImages: new Set(),
   compressionBusy: false,
   compressionActivated: false,
 };
@@ -39,6 +40,12 @@ const elements = {
   compressImage: document.querySelector("#compress-image"),
 };
 
+const MAX_WIDTH_FIRST_PASS = 1200; // 第 1 轮直接限制最大宽度（像素）
+const JPEG_QUALITY_START = 0.6;
+const JPEG_QUALITY_MIN = 0.25;
+const SCALE_PER_EXTRA_PASS = 0.75;
+const MIN_DIMENSION = 320;
+const CONCURRENCY = 4; // 同时压缩的图片数
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -136,13 +143,16 @@ function renderArticle(item, itemIndex) {
       }
     }
     for (const [imageIndex, image] of content.querySelectorAll("img").entries()) {
-      image.dataset.compressionKey = `${itemIndex}:${imageIndex}`;
-      const compressed = state.compressedImages.get(image.dataset.compressionKey);
+      const key = `${itemIndex}:${imageIndex}`;
+      image.dataset.compressionKey = key;
+      const compressed = state.compressedImages.get(key);
       if (compressed) {
         image.src = compressed.url;
-      }
-      if (state.attemptedImages.has(image.dataset.compressionKey)) {
-        image.dataset.compressionState = compressed ? "done" : "failed";
+        image.dataset.compressionState = "done";
+      } else if (state.unsupportedImages.has(key)) {
+        image.dataset.compressionState = "unsupported";
+      } else if (state.attemptedImages.has(key)) {
+        image.dataset.compressionState = "failed";
       }
     }
     article.append(content);
@@ -174,7 +184,7 @@ function render() {
   elements.title.textContent = state.feed.title || "RSS Reader";
   elements.title.hidden = false;
   elements.description.textContent = state.feed.description;
-  elements.description.hidden = state.hideTitle || !state.feed.description;//!state.feed.description;
+  elements.description.hidden = state.hideTitle || !state.feed.description;
   elements.error.textContent = state.error;
   elements.error.hidden = !state.error;
   elements.status.hidden = state.isLoading || Boolean(state.error);
@@ -191,26 +201,7 @@ function render() {
   if (elements.otherPage) {
     elements.otherPage.textContent = formatCounter(state.otherPage, counterWidth);
   }
-  if (elements.previous) {
-    elements.previous.disabled =
-      state.isLoading || state.compressionBusy || state.page <= 1;
-  }
-  if (elements.next) {
-    elements.next.disabled =
-      state.isLoading || state.compressionBusy || state.page >= pages;
-  }
-  if (elements.offsetPrevious) {
-    elements.offsetPrevious.disabled =
-      state.isLoading ||
-      state.compressionBusy ||
-      state.page + state.otherPage <= 1;
-  }
-  if (elements.offsetNext) {
-    elements.offsetNext.disabled =
-      state.isLoading ||
-      state.compressionBusy ||
-      state.page + state.otherPage >= pages;
-  }
+  updateControlsDisabled();
   if (elements.date) {
     elements.date.textContent = new Date().toLocaleString("zh-CN", {
       hour12: false,
@@ -219,13 +210,6 @@ function render() {
   if (elements.toggleTitles) {
     elements.toggleTitles.setAttribute("aria-pressed", String(!state.hideTitle));
     elements.toggleTitles.textContent = state.hideTitle ? "H" : "B";
-  }
-  if (elements.compressImage) {
-    elements.compressImage.disabled = state.compressionBusy;
-    elements.compressImage.classList.toggle(
-      "is-compression-active",
-      state.compressionActivated,
-    );
   }
 
   const startPage =
@@ -275,7 +259,7 @@ function changePage(delta) {
     state.page = nextPage;
   }
   state.otherPage = 0;
-  state.reverseItems = false; // 切换主分页时恢复正序；如需保持倒序可删掉此行
+  state.reverseItems = false;
   render();
 }
 
@@ -288,13 +272,6 @@ function changePageOffset(delta) {
     render();
   }
 }
-
-const MAX_WIDTH_FIRST_PASS = 1200; // 第 1 轮直接限制最大宽度（像素）
-const JPEG_QUALITY_START = 0.6;
-const JPEG_QUALITY_MIN = 0.25;
-const SCALE_PER_EXTRA_PASS = 0.75;
-const MIN_DIMENSION = 320;
-const CONCURRENCY = 4; // 同时压缩的图片数
 
 function canvasToBlob(canvas, quality = JPEG_QUALITY_START) {
   return new Promise((resolve, reject) => {
@@ -331,6 +308,11 @@ async function compressImage(image, previousRecord = null) {
       err.unsupported = true;
       throw err;
     }
+    if (!blob.type.startsWith("image/")) {
+      const err = new Error(`该地址返回的内容不是可压缩的图片 (${blob.type || "unknown"})。`);
+      err.unsupported = true;
+      throw err;
+    }
     bitmap = await createImageBitmap(blob);
     source = bitmap;
     sourceWidth = bitmap.width;
@@ -343,12 +325,10 @@ async function compressImage(image, previousRecord = null) {
   let targetHeight = sourceHeight;
 
   if (pass === 1 && targetWidth > MAX_WIDTH_FIRST_PASS) {
-    // 第 1 轮直接把超宽图缩到 MAX_WIDTH_FIRST_PASS 以内
     const ratio = MAX_WIDTH_FIRST_PASS / targetWidth;
     targetWidth = Math.round(targetWidth * ratio);
     targetHeight = Math.round(targetHeight * ratio);
   } else if (pass > 1) {
-    // 后续每轮按比例继续缩小
     const maxSide = Math.max(targetWidth, targetHeight);
     if (maxSide > MIN_DIMENSION) {
       const ratio = Math.max(SCALE_PER_EXTRA_PASS, MIN_DIMENSION / maxSide);
@@ -364,7 +344,6 @@ async function compressImage(image, previousRecord = null) {
   const context = canvas.getContext("2d");
 
   try {
-    // 铺白底，防止透明 PNG 转 JPEG 后变黑
     context.fillStyle = "#fff";
     context.fillRect(0, 0, targetWidth, targetHeight);
     context.drawImage(source, 0, 0, targetWidth, targetHeight);
@@ -385,7 +364,6 @@ async function compressImage(image, previousRecord = null) {
   }
 }
 
-// 并发池辅助函数：把串行 for 改成并行处理
 async function runWithConcurrency(items, limit, worker) {
   let index = 0;
   const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -442,14 +420,13 @@ async function compressLoadedImages() {
     await runWithConcurrency(images, CONCURRENCY, async (image, i) => {
       const imageKey = image.dataset.compressionKey;
       const previousRecord = state.compressedImages.get(imageKey) || null;
-      const image = images[i];
-      const imageKey = image.dataset.compressionKey;
-      const previousRecord = state.compressedImages.get(imageKey) || null;
       const label = `[Compress] (${i + 1}/${images.length}) key=${imageKey}`;
 
       state.attemptedImages.add(imageKey);
       image.dataset.compressionState = "processing";
-      console.log(`${label} 开始处理（${previousRecord ? `第 ${previousRecord.pass + 1} 轮内存累计` : "第 1 轮 fetch"}）...`);
+      console.log(
+        `${label} 开始处理（${previousRecord ? `第 ${previousRecord.pass + 1} 轮内存累计` : "第 1 轮 fetch"}）...`,
+      );
 
       const startTime = performance.now();
       try {
@@ -474,13 +451,17 @@ async function compressLoadedImages() {
           `${label} 完成 ✅ | 轮次: ${result.pass} | 尺寸: ${result.width}x${result.height} | ${formatBytes(result.originalSize)} → ${formatBytes(result.size)} | 耗时: ${elapsed}ms`,
         );
       } catch (error) {
-        image.dataset.compressionState = error?.unsupported ? "unsupported" : "failed";
+        if (error?.unsupported) {
+          state.unsupportedImages.add(imageKey);
+          image.dataset.compressionState = "unsupported";
+        } else {
+          image.dataset.compressionState = "failed";
+        }
         failedCount += 1;
         console.error(`${label} 失败 ❌:`, error);
       }
     });
 
-    // 统计本页当前图片总大小
     let totalCurrentSize = 0;
     let totalOriginalSize = 0;
     let maxPass = 0;
@@ -568,6 +549,7 @@ async function refresh() {
     }
     state.compressedImages.clear();
     state.attemptedImages.clear();
+    state.unsupportedImages.clear();
     parsed.items = parsed.items.map((item) => ({
       ...item,
       safeContent: sanitizeContent(item.content, item.link || url.href),
