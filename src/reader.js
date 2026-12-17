@@ -36,10 +36,9 @@ const elements = {
   otherPage: document.querySelector("#other-page"),
   date: document.querySelector("#toolbar-date"),
   compressImage: document.querySelector("#compress-image"),
-  compressionStatus: document.querySelector("#image-compression-status"),
 };
 
-const WEBP_QUALITY = 0.82;
+const WEBP_QUALITY = 0.8;
 
 function totalPages() {
   return Math.max(1, Math.ceil(state.feed.items.length / state.pageSize));
@@ -69,6 +68,7 @@ function renderArticle(item, itemIndex) {
   const article = document.createElement("article");
   article.className = "article";
   article.dataset.itemKey = item.id;
+  article.classList.toggle("hide-links", state.hideTitle);
 
   if (!state.hideTitle) {
     const heading = document.createElement("h2");
@@ -102,6 +102,11 @@ function renderArticle(item, itemIndex) {
     const content = document.createElement("div");
     content.className = "article-content";
     content.innerHTML = item.safeContent;
+    if (state.hideTitle) {
+      for (const link of content.querySelectorAll("a")) {
+        link.replaceWith(...link.childNodes);
+      }
+    }
     for (const [imageIndex, image] of content.querySelectorAll("img").entries()) {
       image.dataset.compressionKey = `${itemIndex}:${imageIndex}`;
       const compressed = state.compressedImages.get(image.dataset.compressionKey);
@@ -193,9 +198,6 @@ function render() {
       "is-compression-active",
       state.compressionActivated,
     );
-    elements.compressImage.title = state.compressionBusy
-      ? "正在压缩图片…"
-      : "点击将当前显示的已加载图片压缩为 WebP";
   }
 
   const startPage =
@@ -307,16 +309,9 @@ async function compressImage(image) {
   }
 }
 
-function formatBytes(bytes) {
-  return bytes < 1024
-    ? `${bytes} B`
-    : `${(bytes / 1024).toFixed(1)} KB`;
-}
-
 async function compressLoadedImages() {
   state.compressionActivated = true;
   elements.compressImage.classList.add("is-compression-active");
-  elements.compressionStatus.title = "";
   const images = Array.from(elements.articles.querySelectorAll("img")).filter(
     (image) =>
       image.src &&
@@ -324,62 +319,30 @@ async function compressLoadedImages() {
       image.naturalWidth > 0 &&
       !image.dataset.compressionState,
   );
-  const pendingImages = Array.from(elements.articles.querySelectorAll("img")).filter(
-    (image) =>
-      image.src &&
-      !image.dataset.compressionState &&
-      (!image.complete || image.naturalWidth === 0),
-  );
   if (images.length === 0) {
-    elements.compressionStatus.textContent = pendingImages.length
-      ? "图片尚未加载完成，请稍后再点"
-      : "当前内容没有已加载的待压缩图片";
-    elements.compressionStatus.title = elements.compressionStatus.textContent;
     return;
   }
 
   state.compressionBusy = true;
   elements.compressImage.disabled = true;
   elements.compressImage.classList.add("is-compression-active");
-  let compressedCount = 0;
-  let failedCount = 0;
-  let savedBytes = 0;
-  const failureMessages = [];
 
   for (const image of images) {
     const imageKey = image.dataset.compressionKey;
     state.attemptedImages.add(imageKey);
     image.dataset.compressionState = "processing";
-    elements.compressionStatus.textContent =
-      `正在压缩 ${compressedCount + failedCount + 1}/${images.length}`;
     try {
-      const { compressed, originalSize } = await compressImage(image);
+      const { compressed } = await compressImage(image);
       const objectUrl = URL.createObjectURL(compressed);
       state.compressedImages.set(imageKey, { url: objectUrl });
       image.src = objectUrl;
       image.dataset.compressionState = "done";
-      compressedCount += 1;
-      savedBytes += originalSize - compressed.size;
     } catch (error) {
       image.dataset.compressionState = "failed";
-      failedCount += 1;
-      failureMessages.push(
-        error instanceof TypeError ? "网络或跨域权限限制" : error.message,
-      );
-      console.warn("Unable to compress feed image.", error);
+      continue;
     }
   }
 
-  if (pendingImages.length > 0) {
-    failedCount += pendingImages.length;
-    failureMessages.push(`${pendingImages.length} 张图片尚未加载完成`);
-  }
-  elements.compressionStatus.textContent =
-    `WebP ${compressedCount} 张，节省 ${formatBytes(savedBytes)}` +
-    (failedCount
-      ? `，跳过/失败 ${failedCount} 张：${failureMessages[0]}`
-      : "");
-  elements.compressionStatus.title = elements.compressionStatus.textContent;
   state.compressionBusy = false;
   render();
 }

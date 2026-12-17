@@ -87,13 +87,6 @@
         color: gray;
       }
 
-      #image-compression-status {
-        max-width: 8rem;
-        overflow: hidden;
-        font-size: 0.7rem;
-        text-overflow: ellipsis;
-      }
-
       .toolbar button[aria-pressed="true"] {
         color: var(--accent);
       }
@@ -173,7 +166,7 @@
         }
       }
     </style>
-    <script type="module" src="./src/reader.js?v=20261217-0605"></script>
+    <script type="module" src="./src/reader.js?v=20261217-0622"></script>
   </head>
   <body>
     <main id="feed" aria-live="polite">
@@ -188,9 +181,7 @@
           class="toolbar-date"
           type="button"
           aria-label="Compress all loaded images as WebP"
-          title="Click to compress all loaded images as WebP"
         ><time id="toolbar-date"></time></button>
-        <span id="image-compression-status" role="status" aria-live="polite"></span>
         <button id="toggle-titles" type="button" aria-pressed="true" aria-label="Toggle titles">B</button>
         <span aria-hidden="true">#</span>
         <div class="page-links" aria-label="Page offset">
