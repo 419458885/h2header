@@ -8,11 +8,40 @@
     <style>
       :root {
         color-scheme: light;
-        font-family: system-ui, sans-serif;
-        --surface: Canvas;
-        --border: color-mix(in srgb, CanvasText 18%, transparent);
-        --muted: color-mix(in srgb, CanvasText 65%, transparent);
+        --surface: #ffffff;
+        --text: #1f2328;
+        --border: rgba(31, 35, 40, 0.16);
+        --muted: rgba(31, 35, 40, 0.62);
         --accent: #42b983;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --surface: #121212;
+        --text: #e0e0e0;
+        --border: rgba(255, 255, 255, 0.16);
+        --muted: rgba(224, 224, 224, 0.6);
+        --accent: #56d39c;
+      }
+      :root[data-theme="sepia"] {
+        color-scheme: light;
+        --surface: #f4ecd8;
+        --text: #433422;
+        --border: rgba(67, 52, 34, 0.18);
+        --muted: rgba(67, 52, 34, 0.65);
+        --accent: #9c5a27;
+      }
+      :root[data-theme="green"] {
+        color-scheme: light;
+        --surface: #cce8cf;
+        --text: #203224;
+        --border: rgba(32, 50, 36, 0.18);
+        --muted: rgba(32, 50, 36, 0.65);
+        --accent: #2c7a4b;
+      }
+      
+      body {
+        background: var(--surface);
+        color: var(--text);
       }
 
       * {
@@ -133,12 +162,11 @@
        .article-content > :last-child {
         margin-bottom: 0;
       }
-      .article-content img + br,
-.article-content img + br + br,
-.article-content :has(img) + br,
-.article-content :has(img) + br + br {
-  display: none;
-}
+      
+      .article-content figure > br,
+      .article-content figure > figcaption:empty {
+        display: none;
+      }
       .article-meta {
         margin-top: 0.75rem; /* 正文与底部作者/时间戳之间的间隔 */
         font-size: 13px;
@@ -184,11 +212,12 @@
         }
       }
     </style>
-    <script type="module" src="./src/reader.js?v=20261218-0652"></script>
+    <script type="module" src="./src/reader.js?v=20261218-0722"></script>
   </head>
   <body>
     <main id="feed" aria-live="polite">
       <header class="toolbar">
+        <button id="toggle-theme" type="button" aria-label="Switch theme">L</button>
         <div class="pagination" aria-label="Feed pagination">
           <button id="page-previous" type="button" aria-label="Previous page">−</button>
           <span id="page-number" class="page-number" aria-live="polite">01/01</span>
