@@ -239,6 +239,7 @@ export function sanitizeContent(html, baseUrl) {
         element.remove();
         continue;
       }
+      element.setAttribute("crossorigin", "anonymous");
       element.setAttribute("loading", "eager");
       element.setAttribute("referrerpolicy", "no-referrer");
     }
