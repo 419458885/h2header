@@ -134,9 +134,11 @@
         margin-bottom: 0;
       }
       .article-content img + br,
-      .article-content img + br + br {
-        display: none;
-      }
+.article-content img + br + br,
+.article-content :has(img) + br,
+.article-content :has(img) + br + br {
+  display: none;
+}
       .article-meta {
         margin-top: 0.75rem; /* 正文与底部作者/时间戳之间的间隔 */
         font-size: 13px;
