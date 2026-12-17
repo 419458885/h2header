@@ -395,8 +395,14 @@ async function compressImage(image, previousRecord = null) {
 }
 
 async function compressLoadedImages() {
+  if (state.compressionBusy) {
+    console.warn("[Compress] 上一轮压缩仍在进行中，已忽略本次点击。");
+    return;
+  }
+
   state.compressionActivated = true;
-  const images = Array.from(elements.articles.querySelectorAll("img")).filter(
+  const allImgs = Array.from(elements.articles.querySelectorAll("img"));
+  const images = allImgs.filter(
     (image) =>
       image.src &&
       image.complete &&
@@ -404,8 +410,22 @@ async function compressLoadedImages() {
       image.dataset.compressionState !== "processing" &&
       image.dataset.compressionState !== "unsupported",
   );
+
+  console.group(`[Compress] 开始扫描本页图片（共 ${allImgs.length} 张，可压缩 ${images.length} 张）`);
+  allImgs.forEach((img, idx) => {
+    console.log(`  [${idx + 1}/${allImgs.length}]`, {
+      key: img.dataset.compressionKey,
+      complete: img.complete,
+      naturalSize: `${img.naturalWidth}x${img.naturalHeight}`,
+      state: img.dataset.compressionState || "idle",
+      src: (img.currentSrc || img.src || "").slice(0, 120),
+    });
+  });
+
   if (images.length === 0) {
-    alert("本页没有可压缩的图片。");
+    console.warn("[Compress] 没有符合条件的图片可压缩。");
+    console.groupEnd();
+    alert("本页没有可压缩的图片（详见 Console 日志）。");
     return;
   }
 
@@ -415,69 +435,89 @@ async function compressLoadedImages() {
   let successCount = 0;
   let failedCount = 0;
 
-  for (const image of images) {
-    const imageKey = image.dataset.compressionKey;
-    const previousRecord = state.compressedImages.get(imageKey) || null;
-    state.attemptedImages.add(imageKey);
-    image.dataset.compressionState = "processing";
+  try {
+    for (let i = 0; i < images.length; i++) {
+      const image = images[i];
+      const imageKey = image.dataset.compressionKey;
+      const previousRecord = state.compressedImages.get(imageKey) || null;
+      const label = `[Compress] (${i + 1}/${images.length}) key=${imageKey}`;
 
-    try {
-      const result = await compressImage(image, previousRecord);
-      const oldUrl = previousRecord?.url;
-      const objectUrl = URL.createObjectURL(result.blob);
-      state.compressedImages.set(imageKey, {
-        url: objectUrl,
-        blob: result.blob,
-        size: result.size,
-        originalSize: result.originalSize,
-        pass: result.pass,
-      });
-      image.src = objectUrl;
-      image.dataset.compressionState = "done";
-      if (oldUrl && oldUrl !== objectUrl) {
-        URL.revokeObjectURL(oldUrl);
+      state.attemptedImages.add(imageKey);
+      image.dataset.compressionState = "processing";
+      console.log(`${label} 开始处理（${previousRecord ? `第 ${previousRecord.pass + 1} 轮内存累计` : "第 1 轮 fetch"}）...`);
+
+      const startTime = performance.now();
+      try {
+        const result = await compressImage(image, previousRecord);
+        const oldUrl = previousRecord?.url;
+        const objectUrl = URL.createObjectURL(result.blob);
+        state.compressedImages.set(imageKey, {
+          url: objectUrl,
+          blob: result.blob,
+          size: result.size,
+          originalSize: result.originalSize,
+          pass: result.pass,
+        });
+        image.src = objectUrl;
+        image.dataset.compressionState = "done";
+        if (oldUrl && oldUrl !== objectUrl) {
+          URL.revokeObjectURL(oldUrl);
+        }
+        successCount += 1;
+        const elapsed = Math.round(performance.now() - startTime);
+        console.log(
+          `${label} 完成 ✅ | 轮次: ${result.pass} | 尺寸: ${result.width}x${result.height} | ${formatBytes(result.originalSize)} → ${formatBytes(result.size)} | 耗时: ${elapsed}ms`,
+        );
+      } catch (error) {
+        image.dataset.compressionState = error?.unsupported ? "unsupported" : "failed";
+        failedCount += 1;
+        console.error(`${label} 失败 ❌:`, error);
       }
-      successCount += 1;
-    } catch (error) {
-      image.dataset.compressionState = error.unsupported ? "unsupported" : "failed";
-      failedCount += 1;
     }
-  }
 
-  // 统计本页当前图片总大小
-  let totalCurrentSize = 0;
-  let totalOriginalSize = 0;
-  let maxPass = 0;
-  for (const image of elements.articles.querySelectorAll("img")) {
-    const record = state.compressedImages.get(image.dataset.compressionKey);
-    if (record) {
-      totalCurrentSize += record.size;
-      totalOriginalSize += record.originalSize;
-      maxPass = Math.max(maxPass, record.pass);
+    // 统计本页当前图片总大小
+    let totalCurrentSize = 0;
+    let totalOriginalSize = 0;
+    let maxPass = 0;
+    for (const image of allImgs) {
+      const record = state.compressedImages.get(image.dataset.compressionKey);
+      if (record) {
+        totalCurrentSize += record.size;
+        totalOriginalSize += record.originalSize;
+        maxPass = Math.max(maxPass, record.pass);
+      }
     }
-  }
 
-  state.compressionBusy = false;
-  // 关键：这里不再调用 render()，避免重建 DOM 重新请求原图
-  updateControlsDisabled();
-
-  const savedPercent =
-    totalOriginalSize > 0
-      ? Math.round(((totalOriginalSize - totalCurrentSize) / totalOriginalSize) * 100)
-      : 0;
-
-  alert(
-    [
-      `已完成第 ${maxPass} 轮压缩`,
-      `本页图片总大小：${formatBytes(totalCurrentSize)}`,
+    const savedPercent =
       totalOriginalSize > 0
-        ? `原始大小：${formatBytes(totalOriginalSize)}（已减少 ${savedPercent}%）`
-        : "",
-      `成功：${successCount} 张${failedCount ? `，跳过/失败：${failedCount} 张` : ""}`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  );
+        ? Math.round(((totalOriginalSize - totalCurrentSize) / totalOriginalSize) * 100)
+        : 0;
+
+    console.log(
+      `[Compress] 汇总：成功 ${successCount} 张，失败/跳过 ${failedCount} 张，总大小 ${formatBytes(totalOriginalSize)} → ${formatBytes(totalCurrentSize)}（减少 ${savedPercent}%）`,
+    );
+
+    alert(
+      [
+        `已完成第 ${maxPass} 轮压缩`,
+        `本页图片总大小：${formatBytes(totalCurrentSize)}`,
+        totalOriginalSize > 0
+          ? `原始大小：${formatBytes(totalOriginalSize)}（已减少 ${savedPercent}%）`
+          : "",
+        `成功：${successCount} 张${failedCount ? `，跳过/失败：${failedCount} 张` : ""}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  } catch (fatalError) {
+    console.error("[Compress] 压缩流程发生未预期异常:", fatalError);
+    alert(`压缩出错：${fatalError?.message || fatalError}`);
+  } finally {
+    state.compressionBusy = false;
+    updateControlsDisabled();
+    console.log("[Compress] 已解除日期按钮禁用状态。");
+    console.groupEnd();
+  }
 }
 
 async function refresh() {
