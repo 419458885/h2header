@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>RSS Reader 状态</title>
+    <script type="module" src="./src/catalog.js"></script>
+    <style>
+      :root {
+        font-family: system-ui, sans-serif;
+        color-scheme: light dark;
+      }
+
+      body {
+        margin: 0;
+        padding: 1rem;
+      }
+
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+      }
+
+      input,
+      select,
+      button {
+        min-height: 2.5rem;
+        max-width: 100%;
+      }
+
+      input {
+        flex: 1 1 16rem;
+      }
+
+      .results {
+        overflow-x: auto;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+      }
+
+      th,
+      td {
+        padding: 0.5rem;
+        border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
+        vertical-align: top;
+      }
+
+      td a {
+        display: inline-block;
+        margin: 0 0.35rem 0.25rem 0;
+      }
+
+      .muted {
+        color: color-mix(in srgb, CanvasText 65%, transparent);
+      }
+
+      .error {
+        color: #c33;
+      }
+
+      @media (max-width: 48rem) {
+        .desktop-only {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="filters" aria-label="目录筛选">
+        <select id="type-list" multiple aria-label="检索字段">
+          <option value="no">编号</option>
+          <option value="name">名称</option>
+          <option value="keyno">种类</option>
+          <option value="links">链接</option>
+        </select>
+        <select id="place" aria-label="类别">
+          <option value="">所有类别</option>
+          <option value="人物">人物</option>
+          <option value="事物">事物</option>
+          <option value="信息">信息</option>
+          <option value="现象">现象</option>
+          <option value="关系">关系</option>
+        </select>
+        <select id="reader" aria-label="阅读器"></select>
+        <select id="size" aria-label="每页数量">
+          <option value="1">1 条/页</option>
+          <option value="2">2 条/页</option>
+          <option value="3">3 条/页</option>
+          <option value="4">4 条/页</option>
+          <option value="5">5 条/页</option>
+          <option value="6">6 条/页</option>
+        </select>
+        <select id="cdn" aria-label="CDN"></select>
+        <select id="hub" aria-label="RSSHub 服务"></select>
+        <input
+          id="keywords"
+          type="search"
+          aria-label="搜索订阅"
+          placeholder="搜索订阅"
+        />
+        <button id="open-first" type="button" disabled>打开首个结果</button>
+      </section>
+
+      <p id="config-error" class="error" role="alert" hidden></p>
+      <p id="catalog-status" class="muted" role="status">正在加载订阅目录…</p>
+      <div class="results">
+        <table>
+          <thead>
+            <tr>
+              <th class="desktop-only">检索字段</th>
+              <th class="desktop-only">编号</th>
+              <th class="desktop-only">种类</th>
+              <th>名称</th>
+              <th>订阅链接</th>
+            </tr>
+          </thead>
+          <tbody id="results"></tbody>
+        </table>
+      </div>
+    </main>
+  </body>
+</html>

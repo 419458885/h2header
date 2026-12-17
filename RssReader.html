@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>RSS Reader</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+        --surface: Canvas;
+        --border: color-mix(in srgb, CanvasText 18%, transparent);
+        --muted: color-mix(in srgb, CanvasText 65%, transparent);
+        --accent: #42b983;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        max-width: 52rem;
+        margin: 0 auto;
+        padding: 1rem;
+      }
+
+      button {
+        min-width: 2.5rem;
+        min-height: 2.5rem;
+        border: 1px solid var(--border);
+        border-radius: 0.4rem;
+        background: var(--surface);
+        color: inherit;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.5;
+      }
+
+      .toolbar,
+      .pagination {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem;
+      }
+
+      .toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 0.5rem 0;
+        background: var(--surface);
+      }
+
+      .feed-summary,
+      .article-meta {
+        color: var(--muted);
+      }
+
+      .feed-summary {
+        margin: 0.5rem 0 1rem;
+      }
+
+      .article {
+        overflow-wrap: anywhere;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        margin: 1rem 0;
+        padding: 1rem;
+      }
+
+      .article h2 {
+        margin: 0;
+        font-size: 1.25rem;
+      }
+
+      .article-content {
+        line-height: 1.6;
+      }
+
+      .article-content img,
+      .article-content video {
+        max-width: 100%;
+        height: auto;
+      }
+
+      .article-content pre {
+        overflow-x: auto;
+      }
+
+      a {
+        color: var(--accent);
+      }
+
+      .error {
+        padding: 0.75rem;
+        border: 1px solid #c33;
+        border-radius: 0.4rem;
+        color: #c33;
+      }
+
+      @media (max-width: 32rem) {
+        body {
+          padding: 0.5rem;
+        }
+
+        .article {
+          padding: 0.75rem;
+        }
+      }
+    </style>
+    <script type="module" src="./src/reader.js"></script>
+  </head>
+  <body>
+    <main id="feed" aria-live="polite">
+      <header class="toolbar">
+        <div class="pagination" aria-label="Feed pagination">
+          <button id="page-previous" type="button" aria-label="Previous page">−</button>
+          <span id="page-number" aria-live="polite">1 / 1</span>
+          <button id="page-next" type="button" aria-label="Next page">+</button>
+        </div>
+        <button id="refresh-feed" type="button">Refresh</button>
+        <button id="toggle-titles" type="button" aria-pressed="true">Hide titles</button>
+      </header>
+
+      <h1 id="feed-title">RSS Reader</h1>
+      <p id="feed-description" class="feed-summary" hidden></p>
+      <p id="feed-error" class="error" role="alert" hidden></p>
+      <p id="feed-status" role="status" hidden></p>
+      <section id="articles" aria-label="Feed articles"></section>
+    </main>
+  </body>
+</html>

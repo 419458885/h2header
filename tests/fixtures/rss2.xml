@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Fixture RSS feed</title>
+    <link>https://example.test/</link>
+    <description>Local test feed</description>
+    <item>
+      <title>First article</title>
+      <link>https://example.test/first</link>
+      <guid isPermaLink="false">article:1</guid>
+      <pubDate>Sat, 13 Dec 2025 12:00:00 GMT</pubDate>
+      <enclosure url="https://example.test/first.mp3" type="audio/mpeg" length="1234" />
+      <content:encoded xmlns:content="http://purl.org/rss/1.0/modules/content/"><![CDATA[<p>Hello <strong>RSS</strong>.</p><script>window.injected = true</script><img src="javascript:alert(1)" onerror="window.injected = true">]]></content:encoded>
+    </item>
+    <item>
+      <title>Second article</title>
+      <link>https://example.test/second</link>
+      <guid>https://example.test/second-guid</guid>
+      <description>Second item body.</description>
+    </item>
+    <item>
+      <title>Third article</title>
+      <link>https://example.test/third</link>
+      <description>Third item body.</description>
+    </item>
+  </channel>
+</rss>

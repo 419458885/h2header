@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RSS parser tests</title>
+  </head>
+  <body>
+    <h1>RSS parser tests</h1>
+    <ol id="results"></ol>
+    <script type="module">
+      import { parseFeed, sanitizeContent } from "../src/rss.js";
+
+      const results = document.querySelector("#results");
+      let failures = 0;
+
+      function test(name, assertion) {
+        const row = document.createElement("li");
+        try {
+          assertion();
+          row.textContent = `PASS: ${name}`;
+        } catch (error) {
+          failures += 1;
+          row.textContent = `FAIL: ${name} — ${error.message}`;
+        }
+        results.append(row);
+      }
+
+      function assert(condition, message) {
+        if (!condition) throw new Error(message);
+      }
+
+      const base = "https://example.test/feed.xml";
+      const rss2 = `<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>RSS 2</title><link>https://example.test/</link>
+          <item><title>One</title><link>/one</link><guid isPermaLink="false">opaque:one</guid>
+            <enclosure url="https://example.test/one.mp3" type="audio/mpeg" length="123"/>
+            <description><![CDATA[<p>Text</p>]]></description></item>
+          <item><title>GUID only</title><guid isPermaLink="false">opaque:two</guid></item></channel></rss>`;
+      const rss1 = `<?xml version="1.0"?>
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+          xmlns="http://purl.org/rss/1.0/"><channel><title>RSS 1</title>
+            <link>https://example.test/</link></channel>
+          <item><title>RDF item</title><link>/rdf-item</link><description>Summary</description></item>
+        </rdf:RDF>`;
+      const atom = `<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom"><title>Atom feed</title>
+          <link rel="alternate" href="https://example.test/"/>
+          <entry><id>urn:opaque:entry</id><title>Atom entry</title>
+            <link rel="alternate" href="/entry"/><updated>2025-12-13T12:00:00Z</updated>
+            <content type="html">&lt;p&gt;Atom content&lt;/p&gt;</content>
+          </entry></feed>`;
+
+      test("RSS 2.0 uses link instead of opaque GUID", () => {
+        const feed = parseFeed(rss2, base);
+        assert(feed.title === "RSS 2", "channel title missing");
+        assert(feed.items[0].id === "opaque:one", "GUID was not retained as ID");
+        assert(feed.items[0].link === "https://example.test/one", "relative link was not resolved");
+        assert(feed.items[0].enclosure?.type === "audio/mpeg", "enclosure was not parsed");
+        assert(feed.items[1].link === "", "non-permalink GUID was used as a URL");
+      });
+
+      test("RSS 1.0 reads RDF item siblings", () => {
+        const feed = parseFeed(rss1, base);
+        assert(feed.title === "RSS 1", "channel title missing");
+        assert(feed.items[0].link === "https://example.test/rdf-item", "RDF item was not parsed");
+      });
+
+      test("Atom uses alternate links and entry content", () => {
+        const feed = parseFeed(atom, base);
+        assert(feed.items[0].id === "urn:opaque:entry", "Atom ID was changed");
+        assert(feed.items[0].link === "https://example.test/entry", "Atom alternate link missing");
+        assert(feed.items[0].content.includes("<p>Atom content</p>"), "Atom content missing");
+      });
+
+      test("malformed XML reports a parser error", () => {
+        let threw = false;
+        try {
+          parseFeed("<rss><channel>", base);
+        } catch (error) {
+          threw = error.message.includes("malformed XML");
+        }
+        assert(threw, "invalid XML was accepted");
+      });
+
+      test("feed HTML removes executable markup and unsafe URLs", () => {
+        const safe = sanitizeContent(
+          '<p onclick="run()">Text<script>alert(1)<\/script><a href="javascript:run()">link</a><img src="/image.png" onerror="run()"></p>',
+          base,
+        );
+        assert(!safe.includes("<script"), "script element remained");
+        assert(!safe.includes("onclick") && !safe.includes("onerror"), "event attribute remained");
+        assert(!safe.includes("javascript:"), "unsafe URL remained");
+        assert(safe.includes("https://example.test/image.png"), "relative image URL was not resolved");
+      });
+
+      document.title = failures === 0 ? "PASS - RSS parser tests" : "FAIL - RSS parser tests";
+    </script>
+  </body>
+</html>
