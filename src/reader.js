@@ -144,7 +144,7 @@ function renderArticle(item, itemIndex) {
 function render() {
   const pages = totalPages();
   elements.title.textContent = state.feed.title || "RSS Reader";
-  //elements.title.hidden = state.hideTitle;
+  elements.title.hidden = true;
   elements.description.textContent = state.feed.description;
   elements.description.hidden = state.hideTitle//!state.feed.description;
   elements.error.textContent = state.error;
