@@ -107,7 +107,7 @@
         overflow-wrap: anywhere;
         border: 1px solid var(--border);
         border-radius: 0.5rem;
-        margin: 0;
+        margin: 0 0 0.5rem;
         padding: 0.25rem;
         font-size: 1.25rem;
       }
@@ -124,8 +124,16 @@
       .article-content figure {
         margin: 0;
       }
-
+     
+       .article-content > :last-child {
+        margin-bottom: 0;
+      }
+      .article-content img + br,
+      .article-content img + br + br {
+        display: none;
+      }
       .article-meta {
+        margin-top: 0.75rem; /* 正文与底部作者/时间戳之间的间隔 */
         font-size: 13px;
       }
 
@@ -169,7 +177,7 @@
         }
       }
     </style>
-    <script type="module" src="./src/reader.js?v=20261217-2357"></script>
+    <script type="module" src="./src/reader.js?v=20261218-0652"></script>
   </head>
   <body>
     <main id="feed" aria-live="polite">
