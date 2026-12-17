@@ -41,6 +41,14 @@ function formatCounter(value, width) {
   return String(value).padStart(width, "0");
 }
 
+function bindControl(element, selector, eventName, handler) {
+  if (!element) {
+    console.warn(`Reader control ${selector} is missing; its action is unavailable.`);
+    return;
+  }
+  element.addEventListener(eventName, handler);
+}
+
 function readTitlePreference() {
   try {
     return localStorage.getItem(`rssreader:title:${state.feedUrl}`) === "hidden";
@@ -124,20 +132,36 @@ function render() {
       ? "This feed has no items."
       : "";
   const counterWidth = String(state.feed.items.length || 10).length;
-  elements.pageNumber.textContent =
-    `${formatCounter(state.page, counterWidth)}/${formatCounter(pages, counterWidth)}`;
-  elements.otherPage.textContent = formatCounter(state.otherPage, counterWidth);
-  elements.previous.disabled = state.isLoading || state.page <= 1;
-  elements.next.disabled = state.isLoading || state.page >= pages;
-  elements.offsetPrevious.disabled =
-    state.isLoading || state.page + state.otherPage <= 1;
-  elements.offsetNext.disabled =
-    state.isLoading || state.page + state.otherPage >= pages;
-  elements.date.textContent = new Date().toLocaleString("zh-CN", {
-    hour12: false,
-  }).replaceAll("/", "-");
-  elements.toggleTitles.setAttribute("aria-pressed", String(!state.hideTitle));
-  elements.toggleTitles.textContent = state.hideTitle ? "H" : "B";
+  if (elements.pageNumber) {
+    elements.pageNumber.textContent =
+      `${formatCounter(state.page, counterWidth)}/${formatCounter(pages, counterWidth)}`;
+  }
+  if (elements.otherPage) {
+    elements.otherPage.textContent = formatCounter(state.otherPage, counterWidth);
+  }
+  if (elements.previous) {
+    elements.previous.disabled = state.isLoading || state.page <= 1;
+  }
+  if (elements.next) {
+    elements.next.disabled = state.isLoading || state.page >= pages;
+  }
+  if (elements.offsetPrevious) {
+    elements.offsetPrevious.disabled =
+      state.isLoading || state.page + state.otherPage <= 1;
+  }
+  if (elements.offsetNext) {
+    elements.offsetNext.disabled =
+      state.isLoading || state.page + state.otherPage >= pages;
+  }
+  if (elements.date) {
+    elements.date.textContent = new Date().toLocaleString("zh-CN", {
+      hour12: false,
+    }).replaceAll("/", "-");
+  }
+  if (elements.toggleTitles) {
+    elements.toggleTitles.setAttribute("aria-pressed", String(!state.hideTitle));
+    elements.toggleTitles.textContent = state.hideTitle ? "H" : "B";
+  }
 
   const startPage =
     state.page - 1 +
@@ -237,15 +261,19 @@ async function refresh() {
   }
 }
 
-elements.previous.addEventListener("click", () => {
+bindControl(elements.previous, "#page-previous", "click", () => {
   changePage(-1);
 });
-elements.next.addEventListener("click", () => {
+bindControl(elements.next, "#page-next", "click", () => {
   changePage(1);
 });
-elements.offsetPrevious.addEventListener("click", () => changePageOffset(-1));
-elements.offsetNext.addEventListener("click", () => changePageOffset(1));
-elements.toggleTitles.addEventListener("click", () => {
+bindControl(elements.offsetPrevious, "#offset-previous", "click", () => {
+  changePageOffset(-1);
+});
+bindControl(elements.offsetNext, "#offset-next", "click", () => {
+  changePageOffset(1);
+});
+bindControl(elements.toggleTitles, "#toggle-titles", "click", () => {
   state.hideTitle = !state.hideTitle;
   try {
     localStorage.setItem(
