@@ -15,6 +15,10 @@ const state = {
   error: "",
   hideTitle: false,
   requestController: null,
+  compressedImages: new Map(),
+  attemptedImages: new Set(),
+  compressionBusy: false,
+  compressionActivated: false,
 };
 
 const elements = {
@@ -31,7 +35,11 @@ const elements = {
   offsetNext: document.querySelector("#offset-next"),
   otherPage: document.querySelector("#other-page"),
   date: document.querySelector("#toolbar-date"),
+  compressImage: document.querySelector("#compress-image"),
+  compressionStatus: document.querySelector("#image-compression-status"),
 };
+
+const WEBP_QUALITY = 0.82;
 
 function totalPages() {
   return Math.max(1, Math.ceil(state.feed.items.length / state.pageSize));
@@ -57,9 +65,10 @@ function readTitlePreference() {
   }
 }
 
-function renderArticle(item) {
+function renderArticle(item, itemIndex) {
   const article = document.createElement("article");
   article.className = "article";
+  article.dataset.itemKey = item.id;
 
   if (!state.hideTitle) {
     const heading = document.createElement("h2");
@@ -93,6 +102,16 @@ function renderArticle(item) {
     const content = document.createElement("div");
     content.className = "article-content";
     content.innerHTML = item.safeContent;
+    for (const [imageIndex, image] of content.querySelectorAll("img").entries()) {
+      image.dataset.compressionKey = `${itemIndex}:${imageIndex}`;
+      const compressed = state.compressedImages.get(image.dataset.compressionKey);
+      if (compressed) {
+        image.src = compressed.url;
+      }
+      if (state.attemptedImages.has(image.dataset.compressionKey)) {
+        image.dataset.compressionState = compressed ? "done" : "failed";
+      }
+    }
     article.append(content);
   }
 
@@ -140,18 +159,24 @@ function render() {
     elements.otherPage.textContent = formatCounter(state.otherPage, counterWidth);
   }
   if (elements.previous) {
-    elements.previous.disabled = state.isLoading || state.page <= 1;
+    elements.previous.disabled =
+      state.isLoading || state.compressionBusy || state.page <= 1;
   }
   if (elements.next) {
-    elements.next.disabled = state.isLoading || state.page >= pages;
+    elements.next.disabled =
+      state.isLoading || state.compressionBusy || state.page >= pages;
   }
   if (elements.offsetPrevious) {
     elements.offsetPrevious.disabled =
-      state.isLoading || state.page + state.otherPage <= 1;
+      state.isLoading ||
+      state.compressionBusy ||
+      state.page + state.otherPage <= 1;
   }
   if (elements.offsetNext) {
     elements.offsetNext.disabled =
-      state.isLoading || state.page + state.otherPage >= pages;
+      state.isLoading ||
+      state.compressionBusy ||
+      state.page + state.otherPage >= pages;
   }
   if (elements.date) {
     elements.date.textContent = new Date().toLocaleString("zh-CN", {
@@ -161,6 +186,16 @@ function render() {
   if (elements.toggleTitles) {
     elements.toggleTitles.setAttribute("aria-pressed", String(!state.hideTitle));
     elements.toggleTitles.textContent = state.hideTitle ? "H" : "B";
+  }
+  if (elements.compressImage) {
+    elements.compressImage.disabled = state.compressionBusy;
+    elements.compressImage.classList.toggle(
+      "is-compression-active",
+      state.compressionActivated,
+    );
+    elements.compressImage.title = state.compressionBusy
+      ? "正在压缩图片…"
+      : "点击将当前显示的已加载图片压缩为 WebP";
   }
 
   const startPage =
@@ -188,7 +223,9 @@ function render() {
     ? `${firstItem.title}${timestamp ? ` · ${timestamp}` : ""}`
     : state.feed.title || "RSS Reader";
   elements.articles.replaceChildren(
-    ...visibleItems.map((item) => renderArticle(item)),
+    ...visibleItems.map((item, index) =>
+      renderArticle(item, startPage * state.pageSize + index),
+    ),
   );
 }
 
@@ -211,6 +248,140 @@ function changePageOffset(delta) {
     state.otherPage = nextOffset;
     render();
   }
+}
+
+function canvasToWebp(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("浏览器无法生成 WebP 图片。"));
+        } else if (blob.type !== "image/webp") {
+          reject(new Error("当前浏览器不支持 WebP 压缩。"));
+        } else {
+          resolve(blob);
+        }
+      },
+      "image/webp",
+      WEBP_QUALITY,
+    );
+  });
+}
+
+async function compressImage(image) {
+  const imageUrl = image.currentSrc || image.src;
+  const response = await fetch(imageUrl, { mode: "cors", credentials: "omit" });
+  if (!response.ok) {
+    throw new Error(`图片请求失败 (${response.status})。`);
+  }
+
+  const original = await response.blob();
+  if (original.type === "image/gif" || original.type === "image/svg+xml") {
+    throw new Error("为保留动画或矢量效果，GIF/SVG 不进行 WebP 转换。");
+  }
+  if (!original.type.startsWith("image/")) {
+    throw new Error("该地址返回的内容不是可压缩的图片。");
+  }
+
+  const bitmap = await createImageBitmap(original);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    throw new Error("浏览器无法创建图片压缩画布。");
+  }
+
+  try {
+    context.drawImage(bitmap, 0, 0);
+    const compressed = await canvasToWebp(canvas);
+    if (compressed.size >= original.size) {
+      throw new Error("WebP 结果不比原图小，已保留原图。");
+    }
+    return { compressed, originalSize: original.size };
+  } finally {
+    bitmap.close();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+function formatBytes(bytes) {
+  return bytes < 1024
+    ? `${bytes} B`
+    : `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+async function compressLoadedImages() {
+  state.compressionActivated = true;
+  elements.compressImage.classList.add("is-compression-active");
+  elements.compressionStatus.title = "";
+  const images = Array.from(elements.articles.querySelectorAll("img")).filter(
+    (image) =>
+      image.src &&
+      image.complete &&
+      image.naturalWidth > 0 &&
+      !image.dataset.compressionState,
+  );
+  const pendingImages = Array.from(elements.articles.querySelectorAll("img")).filter(
+    (image) =>
+      image.src &&
+      !image.dataset.compressionState &&
+      (!image.complete || image.naturalWidth === 0),
+  );
+  if (images.length === 0) {
+    elements.compressionStatus.textContent = pendingImages.length
+      ? "图片尚未加载完成，请稍后再点"
+      : "当前内容没有已加载的待压缩图片";
+    elements.compressionStatus.title = elements.compressionStatus.textContent;
+    return;
+  }
+
+  state.compressionBusy = true;
+  elements.compressImage.disabled = true;
+  elements.compressImage.classList.add("is-compression-active");
+  let compressedCount = 0;
+  let failedCount = 0;
+  let savedBytes = 0;
+  const failureMessages = [];
+
+  for (const image of images) {
+    const imageKey = image.dataset.compressionKey;
+    state.attemptedImages.add(imageKey);
+    image.dataset.compressionState = "processing";
+    elements.compressionStatus.textContent =
+      `正在压缩 ${compressedCount + failedCount + 1}/${images.length}`;
+    try {
+      const { compressed, originalSize } = await compressImage(image);
+      const objectUrl = URL.createObjectURL(compressed);
+      state.compressedImages.set(imageKey, { url: objectUrl });
+      image.src = objectUrl;
+      image.dataset.compressionState = "done";
+      compressedCount += 1;
+      savedBytes += originalSize - compressed.size;
+    } catch (error) {
+      image.dataset.compressionState = "failed";
+      failedCount += 1;
+      failureMessages.push(
+        error instanceof TypeError ? "网络或跨域权限限制" : error.message,
+      );
+      console.warn("Unable to compress feed image.", error);
+    }
+  }
+
+  if (pendingImages.length > 0) {
+    failedCount += pendingImages.length;
+    failureMessages.push(`${pendingImages.length} 张图片尚未加载完成`);
+  }
+  elements.compressionStatus.textContent =
+    `WebP ${compressedCount} 张，节省 ${formatBytes(savedBytes)}` +
+    (failedCount
+      ? `，跳过/失败 ${failedCount} 张：${failureMessages[0]}`
+      : "");
+  elements.compressionStatus.title = elements.compressionStatus.textContent;
+  state.compressionBusy = false;
+  render();
 }
 
 async function refresh() {
@@ -251,6 +422,11 @@ async function refresh() {
     }
 
     const parsed = parseFeed(await response.text(), url.href);
+    for (const { url: compressedUrl } of state.compressedImages.values()) {
+      URL.revokeObjectURL(compressedUrl);
+    }
+    state.compressedImages.clear();
+    state.attemptedImages.clear();
     parsed.items = parsed.items.map((item) => ({
       ...item,
       safeContent: sanitizeContent(item.content, item.link || url.href),
@@ -297,9 +473,19 @@ bindControl(elements.toggleTitles, "#toggle-titles", "click", () => {
   }
   render();
 });
+bindControl(elements.compressImage, "#compress-image", "click", compressLoadedImages);
 window.addEventListener("pagehide", () => state.requestController?.abort(), {
   once: true,
 });
+window.addEventListener(
+  "pagehide",
+  () => {
+    for (const { url } of state.compressedImages.values()) {
+      URL.revokeObjectURL(url);
+    }
+  },
+  { once: true },
+);
 
 state.hideTitle = readTitlePreference();
 render();

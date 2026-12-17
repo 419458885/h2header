@@ -235,7 +235,11 @@ export function sanitizeContent(html, baseUrl) {
       element.setAttribute("rel", "noopener noreferrer");
     }
     if (element.localName.toLowerCase() === "img") {
-      element.setAttribute("loading", "lazy");
+      if (!element.hasAttribute("src")) {
+        element.remove();
+        continue;
+      }
+      element.setAttribute("loading", "eager");
       element.setAttribute("referrerpolicy", "no-referrer");
     }
   }

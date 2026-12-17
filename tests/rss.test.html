@@ -84,13 +84,14 @@
 
       test("feed HTML removes executable markup and unsafe URLs", () => {
         const safe = sanitizeContent(
-          '<p onclick="run()">Text<script>alert(1)<\/script><a href="javascript:run()">link</a><img src="/image.png" onerror="run()"></p>',
+          '<p onclick="run()">Text<script>alert(1)<\/script><a href="javascript:run()">link</a><img loading="lazy" src="/image.png" onerror="run()"></p>',
           base,
         );
         assert(!safe.includes("<script"), "script element remained");
         assert(!safe.includes("onclick") && !safe.includes("onerror"), "event attribute remained");
         assert(!safe.includes("javascript:"), "unsafe URL remained");
         assert(safe.includes("https://example.test/image.png"), "relative image URL was not resolved");
+        assert(safe.includes('loading="eager"'), "image was changed to lazy loading");
       });
 
       document.title = failures === 0 ? "PASS - RSS parser tests" : "FAIL - RSS parser tests";
