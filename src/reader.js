@@ -293,105 +293,112 @@ function changePageOffset(delta) {
   }
 }
 
-function canvasToWebp(canvas, quality = WEBP_QUALITY_START) {
+const MAX_WIDTH_FIRST_PASS = 1200; // 第 1 轮直接限制最大宽度（像素）
+const JPEG_QUALITY_START = 0.6;
+const JPEG_QUALITY_MIN = 0.25;
+const SCALE_PER_EXTRA_PASS = 0.75;
+const MIN_DIMENSION = 320;
+const CONCURRENCY = 4; // 同时压缩的图片数
+
+function canvasToBlob(canvas, quality = JPEG_QUALITY_START) {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          reject(new Error("浏览器无法生成 WebP 图片。"));
-        } else if (blob.type !== "image/webp") {
-          reject(new Error("当前浏览器不支持 WebP 压缩。"));
-        } else {
-          resolve(blob);
-        }
-      },
-      "image/webp",
+      (blob) => (blob ? resolve(blob) : reject(new Error("浏览器无法生成压缩图片。"))),
+      "image/jpeg",
       quality,
     );
   });
 }
 
 async function compressImage(image, previousRecord = null) {
-  let originalBlob;
-  let originalSize;
+  let source;
+  let sourceWidth;
+  let sourceHeight;
+  let originalSize = 0;
   let pass;
+  let bitmap = null;
 
   if (previousRecord?.blob) {
-    // 累计压缩：直接从上次的 Blob 读取，不再请求网络
-    originalBlob = previousRecord.blob;
+    bitmap = await createImageBitmap(previousRecord.blob);
+    source = bitmap;
+    sourceWidth = bitmap.width;
+    sourceHeight = bitmap.height;
     originalSize = previousRecord.originalSize;
     pass = previousRecord.pass + 1;
   } else {
     const imageUrl = image.currentSrc || image.src;
     const response = await fetch(imageUrl, { mode: "cors", credentials: "omit" });
-    if (!response.ok) {
-      throw new Error(`图片请求失败 (${response.status})。`);
+    if (!response.ok) throw new Error(`图片请求失败 (${response.status})。`);
+    const blob = await response.blob();
+    if (blob.type === "image/gif" || blob.type === "image/svg+xml") {
+      const err = new Error("跳过 GIF/SVG");
+      err.unsupported = true;
+      throw err;
     }
-    originalBlob = await response.blob();
-    if (originalBlob.type === "image/gif" || originalBlob.type === "image/svg+xml") {
-      const error = new Error("为保留动画或矢量效果，GIF/SVG 不进行 WebP 转换。");
-      error.unsupported = true;
-      throw error;
-    }
-    if (!originalBlob.type.startsWith("image/")) {
-      const error = new Error("该地址返回的内容不是可压缩的图片。");
-      error.unsupported = true;
-      throw error;
-    }
-    originalSize = originalBlob.size;
+    bitmap = await createImageBitmap(blob);
+    source = bitmap;
+    sourceWidth = bitmap.width;
+    sourceHeight = bitmap.height;
+    originalSize = blob.size;
     pass = 1;
   }
 
-  const bitmap = await createImageBitmap(originalBlob);
-  // 后续每次点击累计缩小尺寸，直到达到 MIN_DIMENSION
-  const scale = pass === 1 ? 1 : SCALE_PER_EXTRA_PASS;
-  const maxSide = Math.max(bitmap.width, bitmap.height);
-  let targetWidth = bitmap.width;
-  let targetHeight = bitmap.height;
-  if (scale < 1 && maxSide > MIN_DIMENSION) {
-    const ratio = Math.max(scale, MIN_DIMENSION / maxSide);
-    targetWidth = Math.max(1, Math.round(bitmap.width * ratio));
-    targetHeight = Math.max(1, Math.round(bitmap.height * ratio));
+  let targetWidth = sourceWidth;
+  let targetHeight = sourceHeight;
+
+  if (pass === 1 && targetWidth > MAX_WIDTH_FIRST_PASS) {
+    // 第 1 轮直接把超宽图缩到 MAX_WIDTH_FIRST_PASS 以内
+    const ratio = MAX_WIDTH_FIRST_PASS / targetWidth;
+    targetWidth = Math.round(targetWidth * ratio);
+    targetHeight = Math.round(targetHeight * ratio);
+  } else if (pass > 1) {
+    // 后续每轮按比例继续缩小
+    const maxSide = Math.max(targetWidth, targetHeight);
+    if (maxSide > MIN_DIMENSION) {
+      const ratio = Math.max(SCALE_PER_EXTRA_PASS, MIN_DIMENSION / maxSide);
+      targetWidth = Math.max(1, Math.round(targetWidth * ratio));
+      targetHeight = Math.max(1, Math.round(targetHeight * ratio));
+    }
   }
 
-  const quality = Math.max(
-    WEBP_QUALITY_MIN,
-    WEBP_QUALITY_START - (pass - 1) * 0.1,
-  );
-
+  const quality = Math.max(JPEG_QUALITY_MIN, JPEG_QUALITY_START - (pass - 1) * 0.1);
   const canvas = document.createElement("canvas");
   canvas.width = targetWidth;
   canvas.height = targetHeight;
   const context = canvas.getContext("2d");
-  if (!context) {
-    bitmap.close();
-    throw new Error("浏览器无法创建图片压缩画布。");
-  }
 
   try {
-    context.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
-    const compressed = await canvasToWebp(canvas, quality);
+    // 铺白底，防止透明 PNG 转 JPEG 后变黑
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, targetWidth, targetHeight);
+    context.drawImage(source, 0, 0, targetWidth, targetHeight);
 
-    // 若本次压缩体积反而变大且尺寸也没有缩小，则保留上一版
-    const currentBestBlob =
-      compressed.size < originalBlob.size || targetWidth < bitmap.width
-        ? compressed
-        : originalBlob;
-
+    const compressed = await canvasToBlob(canvas, quality);
     return {
-      blob: currentBestBlob,
-      size: currentBestBlob.size,
+      blob: compressed,
+      size: compressed.size,
       originalSize,
       pass,
       width: targetWidth,
       height: targetHeight,
-      changed: currentBestBlob !== originalBlob,
     };
   } finally {
-    bitmap.close();
+    bitmap?.close();
     canvas.width = 0;
     canvas.height = 0;
   }
+}
+
+// 并发池辅助函数：把串行 for 改成并行处理
+async function runWithConcurrency(items, limit, worker) {
+  let index = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (index < items.length) {
+      const current = index++;
+      await worker(items[current], current);
+    }
+  });
+  await Promise.all(runners);
 }
 
 async function compressLoadedImages() {
@@ -436,7 +443,9 @@ async function compressLoadedImages() {
   let failedCount = 0;
 
   try {
-    for (let i = 0; i < images.length; i++) {
+    await runWithConcurrency(images, CONCURRENCY, async (image, i) => {
+      const imageKey = image.dataset.compressionKey;
+      const previousRecord = state.compressedImages.get(imageKey) || null;
       const image = images[i];
       const imageKey = image.dataset.compressionKey;
       const previousRecord = state.compressedImages.get(imageKey) || null;
@@ -473,7 +482,7 @@ async function compressLoadedImages() {
         failedCount += 1;
         console.error(`${label} 失败 ❌:`, error);
       }
-    }
+    });
 
     // 统计本页当前图片总大小
     let totalCurrentSize = 0;
