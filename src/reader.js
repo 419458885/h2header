@@ -146,7 +146,7 @@ function render() {
   elements.title.textContent = state.feed.title || "RSS Reader";
   elements.title.hidden = state.hideTitle;
   elements.description.textContent = state.feed.description;
-  elements.description.hidden = !state.feed.description;
+  elements.description.hidden = state.hideTitle//!state.feed.description;
   elements.error.textContent = state.error;
   elements.error.hidden = !state.error;
   elements.status.hidden = state.isLoading || Boolean(state.error);
