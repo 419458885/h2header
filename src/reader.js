@@ -99,6 +99,125 @@ function readTitlePreference() {
   }
 }
 
+function getLastViewedStorageKey() {
+  return `rssreader:last-item:${state.feedUrl}`;
+}
+
+function getVisibleEntries() {
+  const pages = totalPages();
+  const startPage =
+    state.page - 1 +
+    (state.page - state.otherPage >= 1 && state.otherPage < 0
+      ? state.otherPage
+      : 0);
+  const endPage =
+    state.page +
+    (state.page + state.otherPage <= pages && state.otherPage > 0
+      ? state.otherPage
+      : 0);
+  const startIndex = startPage * state.pageSize;
+  const endIndex = endPage * state.pageSize;
+
+  return state.feed.items
+    .slice(startIndex, endIndex)
+    .map((item, index) => ({ item, itemIndex: startIndex + index }));
+}
+
+function findNewestVisibleItem() {
+  const entries = getVisibleEntries();
+  if (entries.length === 0) return null;
+
+  let best = entries[0];
+  let bestTime = Date.parse(best.item.published || "");
+
+  for (let i = 1; i < entries.length; i++) {
+    const candidate = entries[i];
+    const candidateTime = Date.parse(candidate.item.published || "");
+
+    if (
+      Number.isFinite(candidateTime) &&
+      (!Number.isFinite(bestTime) || candidateTime > bestTime)
+    ) {
+      best = candidate;
+      bestTime = candidateTime;
+    } else if (
+      !Number.isFinite(candidateTime) &&
+      !Number.isFinite(bestTime) &&
+      candidate.itemIndex < best.itemIndex
+    ) {
+      best = candidate;
+    }
+  }
+
+  return best.item;
+}
+
+function saveLastViewedItem() {
+  const newest = findNewestVisibleItem();
+  if (!newest) return;
+
+  try {
+    localStorage.setItem(
+      getLastViewedStorageKey(),
+      JSON.stringify({
+        id: newest.id || "",
+        link: newest.link || "",
+        title: newest.title || "",
+        published: newest.published || "",
+      }),
+    );
+  } catch (error) {
+    console.warn("Unable to save the last viewed item.", error);
+  }
+}
+
+function readLastViewedItem() {
+  try {
+    const raw = localStorage.getItem(getLastViewedStorageKey());
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function locateLastViewedPage() {
+  const pages = totalPages();
+  if (state.feed.items.length === 0) {
+    state.page = 1;
+    return;
+  }
+
+  const saved = readLastViewedItem();
+  if (!saved) {
+    state.page = Math.min(state.page, pages);
+    return;
+  }
+
+  let matchIndex = -1;
+  if (saved.id) {
+    matchIndex = state.feed.items.findIndex((item) => item.id === saved.id);
+  }
+  if (matchIndex === -1 && saved.link) {
+    matchIndex = state.feed.items.findIndex((item) => item.link === saved.link);
+  }
+  if (matchIndex === -1 && saved.title) {
+    matchIndex = state.feed.items.findIndex(
+      (item) =>
+        item.title === saved.title &&
+        (!saved.published || item.published === saved.published),
+    );
+  }
+
+  state.otherPage = 0;
+  state.reverseItems = false;
+
+  if (matchIndex >= 0) {
+    state.page = Math.floor(matchIndex / state.pageSize) + 1;
+  } else {
+    state.page = pages;
+  }
+}
+
 function renderArticle(item, itemIndex) {
   const article = document.createElement("article");
   article.className = "article";
@@ -212,22 +331,7 @@ function render() {
     elements.toggleTitles.textContent = state.hideTitle ? "H" : "B";
   }
 
-  const startPage =
-    state.page - 1 +
-    (state.page - state.otherPage >= 1 && state.otherPage < 0
-      ? state.otherPage
-      : 0);
-  const endPage =
-    state.page +
-    (state.page + state.otherPage <= pages && state.otherPage > 0
-      ? state.otherPage
-      : 0);
-  const startIndex = startPage * state.pageSize;
-  const endIndex = endPage * state.pageSize;
-  const visibleEntries = state.feed.items
-    .slice(startIndex, endIndex)
-    .map((item, index) => ({ item, itemIndex: startIndex + index }));
-
+  const visibleEntries = getVisibleEntries();
   if (state.reverseItems) {
     visibleEntries.reverse();
   }
@@ -555,7 +659,7 @@ async function refresh() {
       safeContent: sanitizeContent(item.content, item.link || url.href),
     }));
     state.feed = parsed;
-    state.page = Math.min(state.page, totalPages());
+    locateLastViewedPage();
   } catch (error) {
     if (error.name !== "AbortError") {
       state.error =
@@ -574,15 +678,19 @@ async function refresh() {
 
 bindControl(elements.previous, "#page-previous", "click", () => {
   changePage(-1);
+  saveLastViewedItem();
 });
 bindControl(elements.next, "#page-next", "click", () => {
   changePage(1);
+  saveLastViewedItem();
 });
 bindControl(elements.offsetPrevious, "#offset-previous", "click", () => {
   changePageOffset(-1);
+  saveLastViewedItem();
 });
 bindControl(elements.offsetNext, "#offset-next", "click", () => {
   changePageOffset(1);
+  saveLastViewedItem();
 });
 bindControl(elements.toggleTitles, "#toggle-titles", "click", () => {
   state.hideTitle = !state.hideTitle;
@@ -595,8 +703,12 @@ bindControl(elements.toggleTitles, "#toggle-titles", "click", () => {
     console.warn("Unable to save the title preference.", error);
   }
   render();
+  saveLastViewedItem();
 });
-bindControl(elements.compressImage, "#compress-image", "click", compressLoadedImages);
+bindControl(elements.compressImage, "#compress-image", "click", () => {
+  saveLastViewedItem();
+  compressLoadedImages();
+});
 window.addEventListener("pagehide", () => state.requestController?.abort(), {
   once: true,
 });
