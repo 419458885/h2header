@@ -76,7 +76,7 @@ function renderArticle(item) {
     article.append(heading);
   }
 
-  if (item.enclosure?.url) {
+  if (!state.hideTitle && item.enclosure?.url) {
     const enclosure = document.createElement("p");
     const link = document.createElement("a");
     link.href = item.enclosure.url;
@@ -173,10 +173,22 @@ function render() {
     (state.page + state.otherPage <= pages && state.otherPage > 0
       ? state.otherPage
       : 0);
+  const visibleItems = state.feed.items.slice(
+    startPage * state.pageSize,
+    endPage * state.pageSize,
+  );
+  const firstItem = visibleItems[0];
+  const timestamp = firstItem?.published
+    ? new Intl.DateTimeFormat("zh-CN", {
+        dateStyle: "short",
+        timeStyle: "short",
+      }).format(new Date(firstItem.published))
+    : "";
+  document.title = firstItem
+    ? `${firstItem.title}${timestamp ? ` · ${timestamp}` : ""}`
+    : state.feed.title || "RSS Reader";
   elements.articles.replaceChildren(
-    ...state.feed.items
-      .slice(startPage * state.pageSize, endPage * state.pageSize)
-      .map((item) => renderArticle(item)),
+    ...visibleItems.map((item) => renderArticle(item)),
   );
 }
 
