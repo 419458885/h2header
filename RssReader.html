@@ -22,38 +22,59 @@
       body {
         max-width: 52rem;
         margin: 0 auto;
-        padding: 1rem;
+        padding: 0.5rem;
       }
 
       button {
-        min-width: 2.5rem;
-        min-height: 2.5rem;
-        border: 1px solid var(--border);
-        border-radius: 0.4rem;
-        background: var(--surface);
-        color: inherit;
+        min-width: 1.75rem;
+        min-height: 1.75rem;
+        padding: 0.1rem 0.35rem;
+        border: 0;
+        border-radius: 0.2rem;
+        background: transparent;
+        color: gainsboro;
         cursor: pointer;
+        font: inherit;
+        font-size: 0.875rem;
       }
 
       button:disabled {
         cursor: not-allowed;
-        opacity: 0.5;
+        opacity: 0.4;
       }
 
       .toolbar,
-      .pagination {
+      .pagination,
+      .page-links {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 0.6rem;
+        gap: 0;
       }
 
       .toolbar {
-        position: sticky;
-        top: 0;
-        z-index: 1;
-        padding: 0.5rem 0;
+        justify-content: flex-start;
+        min-height: 2rem;
+        padding: 0.1rem 0;
         background: var(--surface);
+        color: var(--muted);
+        font-size: 0.875rem;
+        white-space: nowrap;
+      }
+
+      .page-number,
+      .other-page {
+        min-width: 1.5rem;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .toolbar-date {
+        margin: 0 0.2rem;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .toolbar button[aria-pressed="true"] {
+        color: var(--accent);
       }
 
       .feed-summary,
@@ -69,17 +90,22 @@
         overflow-wrap: anywhere;
         border: 1px solid var(--border);
         border-radius: 0.5rem;
-        margin: 1rem 0;
-        padding: 1rem;
+        margin: 0.5rem 0;
+        padding: 0.25rem;
+        font-size: 1.25rem;
       }
 
       .article h2 {
         margin: 0;
-        font-size: 1.25rem;
+        font-size: 1.17em;
       }
 
       .article-content {
         line-height: 1.6;
+      }
+
+      .article-meta {
+        font-size: 13px;
       }
 
       .article-content img,
@@ -108,6 +134,15 @@
           padding: 0.5rem;
         }
 
+        .toolbar {
+          gap: 0.05rem;
+          font-size: 0.8rem;
+        }
+
+        .toolbar-date {
+          font-size: 0.75rem;
+        }
+
         .article {
           padding: 0.75rem;
         }
@@ -120,11 +155,17 @@
       <header class="toolbar">
         <div class="pagination" aria-label="Feed pagination">
           <button id="page-previous" type="button" aria-label="Previous page">−</button>
-          <span id="page-number" aria-live="polite">1 / 1</span>
+          <span id="page-number" class="page-number" aria-live="polite">01/01</span>
           <button id="page-next" type="button" aria-label="Next page">+</button>
         </div>
-        <button id="refresh-feed" type="button">Refresh</button>
-        <button id="toggle-titles" type="button" aria-pressed="true">Hide titles</button>
+        <time id="toolbar-date" class="toolbar-date"></time>
+        <button id="toggle-titles" type="button" aria-pressed="true" aria-label="Toggle titles">B</button>
+        <span aria-hidden="true">#</span>
+        <div class="page-links" aria-label="Page offset">
+          <button id="offset-previous" type="button" aria-label="Show previous page">P</button>
+          <span id="other-page" class="other-page" aria-live="polite">0</span>
+          <button id="offset-next" type="button" aria-label="Show next page">N</button>
+        </div>
       </header>
 
       <h1 id="feed-title">RSS Reader</h1>

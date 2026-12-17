@@ -7,6 +7,7 @@ const state = {
   feedUrl: requestedFeed,
   feed: { title: "", description: "", items: [] },
   page: 1,
+  otherPage: 0,
   pageSize: Number.isInteger(requestedSize)
     ? Math.min(Math.max(requestedSize, 1), 50)
     : 1,
@@ -25,12 +26,19 @@ const elements = {
   pageNumber: document.querySelector("#page-number"),
   previous: document.querySelector("#page-previous"),
   next: document.querySelector("#page-next"),
-  refresh: document.querySelector("#refresh-feed"),
   toggleTitles: document.querySelector("#toggle-titles"),
+  offsetPrevious: document.querySelector("#offset-previous"),
+  offsetNext: document.querySelector("#offset-next"),
+  otherPage: document.querySelector("#other-page"),
+  date: document.querySelector("#toolbar-date"),
 };
 
 function totalPages() {
   return Math.max(1, Math.ceil(state.feed.items.length / state.pageSize));
+}
+
+function formatCounter(value, width) {
+  return String(value).padStart(width, "0");
 }
 
 function readTitlePreference() {
@@ -115,20 +123,58 @@ function render() {
     : state.feed.items.length === 0
       ? "This feed has no items."
       : "";
-  elements.pageNumber.textContent = `${state.page} / ${pages}`;
+  const counterWidth = String(state.feed.items.length || 10).length;
+  elements.pageNumber.textContent =
+    `${formatCounter(state.page, counterWidth)}/${formatCounter(pages, counterWidth)}`;
+  elements.otherPage.textContent = formatCounter(state.otherPage, counterWidth);
   elements.previous.disabled = state.isLoading || state.page <= 1;
   elements.next.disabled = state.isLoading || state.page >= pages;
-  elements.refresh.disabled = state.isLoading;
-  elements.refresh.textContent = state.isLoading ? "Loading…" : "Refresh";
+  elements.offsetPrevious.disabled =
+    state.isLoading || state.page + state.otherPage <= 1;
+  elements.offsetNext.disabled =
+    state.isLoading || state.page + state.otherPage >= pages;
+  elements.date.textContent = new Date().toLocaleString("zh-CN", {
+    hour12: false,
+  }).replaceAll("/", "-");
   elements.toggleTitles.setAttribute("aria-pressed", String(!state.hideTitle));
-  elements.toggleTitles.textContent = state.hideTitle ? "Show titles" : "Hide titles";
+  elements.toggleTitles.textContent = state.hideTitle ? "H" : "B";
 
-  const start = (state.page - 1) * state.pageSize;
+  const startPage =
+    state.page - 1 +
+    (state.page - state.otherPage >= 1 && state.otherPage < 0
+      ? state.otherPage
+      : 0);
+  const endPage =
+    state.page +
+    (state.page + state.otherPage <= pages && state.otherPage > 0
+      ? state.otherPage
+      : 0);
   elements.articles.replaceChildren(
     ...state.feed.items
-      .slice(start, start + state.pageSize)
+      .slice(startPage * state.pageSize, endPage * state.pageSize)
       .map((item) => renderArticle(item)),
   );
+}
+
+function changePage(delta) {
+  const offset = delta >= 0 ? Math.max(state.otherPage, 0) : Math.min(state.otherPage, 0);
+  const nextPage = state.page + delta + offset;
+  if (nextPage < 1 || nextPage > totalPages()) {
+    state.page = 1;
+  } else {
+    state.page = nextPage;
+  }
+  state.otherPage = 0;
+  render();
+}
+
+function changePageOffset(delta) {
+  const nextOffset = state.otherPage + delta;
+  const offsetPage = state.page + nextOffset;
+  if (offsetPage >= 1 && offsetPage <= totalPages()) {
+    state.otherPage = nextOffset;
+    render();
+  }
 }
 
 async function refresh() {
@@ -192,14 +238,13 @@ async function refresh() {
 }
 
 elements.previous.addEventListener("click", () => {
-  state.page = Math.max(1, state.page - 1);
-  render();
+  changePage(-1);
 });
 elements.next.addEventListener("click", () => {
-  state.page = Math.min(totalPages(), state.page + 1);
-  render();
+  changePage(1);
 });
-elements.refresh.addEventListener("click", refresh);
+elements.offsetPrevious.addEventListener("click", () => changePageOffset(-1));
+elements.offsetNext.addEventListener("click", () => changePageOffset(1));
 elements.toggleTitles.addEventListener("click", () => {
   state.hideTitle = !state.hideTitle;
   try {
