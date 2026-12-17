@@ -40,6 +40,31 @@ const elements = {
   compressImage: document.querySelector("#compress-image"),
 };
 
+const THEMES = [
+  { id: "light", label: "L" },
+  { id: "dark", label: "D" },
+  { id: "sepia", label: "S" },
+  { id: "green", label: "G" },
+];
+const toggleTheme = document.querySelector("#toggle-theme");
+
+function applyTheme(id) {
+  const theme = THEMES.find((t) => t.id === id) || THEMES[0];
+  document.documentElement.dataset.theme = theme.id;
+  if (toggleTheme) toggleTheme.textContent = theme.label; // 按钮字母随主题变化
+}
+
+toggleTheme?.addEventListener("click", () => {
+  const cur = THEMES.findIndex((t) => t.id === document.documentElement.dataset.theme);
+  const next = THEMES[(cur + 1) % THEMES.length];
+  applyTheme(next.id);
+  try {
+    localStorage.setItem("rssreader:theme", next.id);
+  } catch {}
+});
+
+applyTheme(localStorage.getItem("rssreader:theme") || "light");
+
 const MAX_WIDTH_FIRST_PASS = 1200; // 第 1 轮直接限制最大宽度（像素）
 const JPEG_QUALITY_START = 0.6;
 const JPEG_QUALITY_MIN = 0.25;
