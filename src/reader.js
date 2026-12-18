@@ -265,16 +265,44 @@ function renderArticle(item, itemIndex) {
   }
 
   if (!state.hideTitle && item.enclosure?.url) {
-    const enclosure = document.createElement("p");
-    const link = document.createElement("a");
-    link.href = item.enclosure.url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = item.enclosure.type
-      ? `Attachment (${item.enclosure.type})`
-      : "Attachment";
-    enclosure.append(link);
-    article.append(enclosure);
+    const isImageEnclosure =
+      item.enclosure.type?.toLowerCase().startsWith("image/") ||
+      /\.(png|jpe?g|webp|gif|avif|bmp)(\?|#|$)/i.test(item.enclosure.url);
+
+    if (isImageEnclosure) {
+      const figure = document.createElement("figure");
+      const img = document.createElement("img");
+      const key = `${itemIndex}:enclosure`;
+      img.src = item.enclosure.url;
+      img.alt = item.title || "";
+      img.loading = "eager";
+      img.referrerPolicy = "no-referrer";
+      img.dataset.compressionKey = key;
+
+      const compressed = state.compressedImages.get(key);
+      if (compressed) {
+        img.src = compressed.url;
+        img.dataset.compressionState = "done";
+      } else if (state.unsupportedImages.has(key)) {
+        img.dataset.compressionState = "unsupported";
+      } else if (state.attemptedImages.has(key)) {
+        img.dataset.compressionState = "failed";
+      }
+
+      figure.append(img);
+      article.append(figure);
+    } else {
+      const enclosure = document.createElement("p");
+      const link = document.createElement("a");
+      link.href = item.enclosure.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = item.enclosure.type
+        ? `Attachment (${item.enclosure.type})`
+        : "Attachment";
+      enclosure.append(link);
+      article.append(enclosure);
+    }
   }
 
   if (item.safeContent) {
